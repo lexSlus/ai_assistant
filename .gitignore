@@ -1,0 +1,44 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+!.env.lan.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+# Private runtime data and corpora
+storage/
+data/
+snapshots/
+*.log
+*.dump
+*.sqlite*
+*.db
+*.docx
+*.xlsx
+*.pdf
+*.zip
+*.7z
+# Environments, caches and generated builds
+.venv/
+.venv-*/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+node_modules/
+dist/
+dist-ssr/
+target/
+src-tauri/gen/
+.runtime/
+*.tsbuildinfo
+*.exe
+*.msi
+# Local editor state
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,83 @@
+# Adapted from the official Langfuse Compose deployment; existing PostgreSQL/S3 reused.
+# https://github.com/langfuse/langfuse/blob/main/docker-compose.yml
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.12@sha256:8a790dd3468db22b1d4e7b18a176f378ff5ff6053b9c48dd4ea1fa71a24c5ba6
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: langfuse
+      CLICKHOUSE_PASSWORD: ${GOAVISA_CLICKHOUSE_PASSWORD:?configure observability}
+    volumes: ["clickhouse_data:/var/lib/clickhouse", "clickhouse_logs:/var/log/clickhouse-server"]
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8123/ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  trace-redis:
+    image: redis:7.4-alpine@sha256:520775a41a63e77e06c73e35d2fd9cc15921a609516818796b4ecbb813078bc7
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes: ["trace_redis_data:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  langfuse-worker:
+    image: docker.langfuse.com/langfuse/langfuse-worker:4@sha256:8631cf429efc4a2981d4e6ced4c005b9f6f620a4e34625baf60152301ec6d006
+    depends_on: &trace-dependencies
+      postgres: {condition: service_healthy}
+      clickhouse: {condition: service_healthy}
+      trace-redis: {condition: service_healthy}
+      files: {condition: service_started}
+    environment: &trace-environment
+      NEXTAUTH_URL: http://localhost:3001
+      DATABASE_URL: postgresql://langfuse:${GOAVISA_LANGFUSE_DB_PASSWORD}@postgres:5432/langfuse
+      SALT: ${GOAVISA_LANGFUSE_SALT}
+      ENCRYPTION_KEY: ${GOAVISA_LANGFUSE_ENCRYPTION_KEY}
+      TELEMETRY_ENABLED: "false"
+      CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: langfuse
+      CLICKHOUSE_PASSWORD: ${GOAVISA_CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_CLUSTER_ENABLED: "false"
+      REDIS_HOST: trace-redis
+      REDIS_PORT: 6379
+      REDIS_AUTH: ""
+      REDIS_TLS_ENABLED: "false"
+      LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_EVENT_UPLOAD_REGION: us-east-1
+      LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: ${GOAVISA_S3_ACCESS_KEY}
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${GOAVISA_S3_SECRET_KEY}
+      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://files:8333
+      LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+      LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_MEDIA_UPLOAD_REGION: us-east-1
+      LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: ${GOAVISA_S3_ACCESS_KEY}
+      LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: ${GOAVISA_S3_SECRET_KEY}
+      LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://files:8333
+      LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
+      LANGFUSE_INGESTION_QUEUE_DELAY_MS: 1000
+  langfuse-web:
+    image: docker.langfuse.com/langfuse/langfuse:4@sha256:47ef2f121e2959c8458c209d118949ade25778017e3f5b75b1e45f72276811c3
+    depends_on: *trace-dependencies
+    ports: ["127.0.0.1:3001:3000"]
+    environment:
+      <<: *trace-environment
+      NEXTAUTH_SECRET: ${GOAVISA_LANGFUSE_AUTH_SECRET}
+      LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://localhost:8335
+      LANGFUSE_S3_MEDIA_UPLOAD_INTERNAL_ENDPOINT: http://files:8333
+      LANGFUSE_INIT_ORG_ID: goavisa-org
+      LANGFUSE_INIT_ORG_NAME: GoAvisa
+      LANGFUSE_INIT_PROJECT_ID: goavisa-assistant
+      LANGFUSE_INIT_PROJECT_NAME: GoAvisa Assistant
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${GOAVISA_LANGFUSE_PUBLIC_KEY}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${GOAVISA_LANGFUSE_SECRET_KEY}
+      LANGFUSE_INIT_USER_EMAIL: admin@goavisa.local
+      LANGFUSE_INIT_USER_NAME: Local administrator
+      LANGFUSE_INIT_USER_PASSWORD: ${GOAVISA_LANGFUSE_ADMIN_PASSWORD}
+volumes:
+  clickhouse_data:
+  clickhouse_logs:
+  trace_redis_data:

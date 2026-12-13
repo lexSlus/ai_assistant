@@ -1,0 +1,47 @@
+name: goavisa-assistant
+services:
+  postgres:
+    image: postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777
+    environment:
+      POSTGRES_DB: goavisa
+      POSTGRES_USER: goavisa
+      POSTGRES_PASSWORD: ${GOAVISA_POSTGRES_PASSWORD:?configure .env}
+    ports: ["127.0.0.1:55436:5432"]
+    volumes: ["postgres_data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U goavisa -d goavisa"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  qdrant:
+    image: qdrant/qdrant@sha256:75eab8c4ba42096724fdcfde8b4de0b5713d529dde32f285a1f86fdcb2c9e50c
+    ports: ["127.0.0.1:6336:6333"]
+    volumes: ["qdrant_data:/qdrant/storage"]
+  redis:
+    image: redis:7.4-alpine@sha256:520775a41a63e77e06c73e35d2fd9cc15921a609516818796b4ecbb813078bc7
+    command: ["redis-server", "--appendonly", "yes"]
+    ports: ["127.0.0.1:6381:6379"]
+    volumes: ["redis_data:/data"]
+  files:
+    image: chrislusf/seaweedfs:4.47@sha256:ce9e796f1fe6f06968f4c04bdaf8f678dad9c8acdfef3d244133d71bfa6bf882
+    command: ["mini", "-dir=/data", "-ip=files"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${GOAVISA_S3_ACCESS_KEY:?configure .env}
+      AWS_SECRET_ACCESS_KEY: ${GOAVISA_S3_SECRET_KEY:?configure .env}
+      S3_BUCKET: goavisa-documents
+    ports: ["127.0.0.1:8335:8333"]
+    volumes: ["files_data:/data"]
+  toolbox:
+    image: us-central1-docker.pkg.dev/database-toolbox/toolbox/toolbox:1.12.0@sha256:2ee6158211e3a1a89be655b42047b866b810a3719c9b605ff40e39b73eaa227d
+    command: ["--config=/app/toolbox.yaml", "--address=0.0.0.0", "--disable-version-check"]
+    environment:
+      GOAVISA_READER_PASSWORD: ${GOAVISA_READER_PASSWORD:?configure reader role}
+    ports: ["127.0.0.1:5001:5000"]
+    volumes: ["./ops/toolbox.yaml:/app/toolbox.yaml:ro"]
+    depends_on:
+      postgres: {condition: service_healthy}
+volumes:
+  postgres_data:
+  qdrant_data:
+  redis_data:
+  files_data:

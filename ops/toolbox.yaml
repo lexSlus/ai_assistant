@@ -1,0 +1,321 @@
+kind: source
+name: corpus
+type: postgres
+host: postgres
+port: 5432
+database: goavisa
+user: goavisa_reader
+password: ${GOAVISA_READER_PASSWORD}
+queryParams:
+  default_transaction_read_only: "on"
+  statement_timeout: "10000"
+---
+kind: tool
+name: catalog_documents
+type: postgres-sql
+source: corpus
+description: >-
+  List available documents and exact IDs. Search by part of filename or folder;
+  empty name returns the complete corpus catalog. Currentness may be unknown.
+  Catalog IDs are file sources, not evidence for document content.
+parameters:
+  - {name: owner_id, type: string, description: Server-bound owner}
+  - {name: publication_id, type: string, description: Server-bound immutable corpus}
+  - {name: name, type: string, description: Filename or folder substring; empty for all}
+statement: |
+  SELECT d.id AS document_id,r.id AS revision_id,d.source,r.sha256,r.effective_status,
+    'file:'||r.id AS source_id,
+    (SELECT count(*) FROM source_chunks c WHERE c.revision_id=r.id AND c.kind='text') AS chunks
+  FROM source_documents d JOIN source_revisions r ON r.document_id=d.id
+  JOIN corpus_members m ON m.revision_id=r.id
+  JOIN corpus_publications p ON p.id=m.publication_id
+  WHERE d.user_id=$1::uuid AND p.id=$2::uuid AND p.state='ready'
+    AND strpos(lower(d.source),lower($3))>0 ORDER BY d.source LIMIT 200
+---
+kind: tool
+name: read_document
+type: postgres-sql
+source: corpus
+description: >-
+  Read a document sequentially, including procedure conditions. Returns up to 6 chunks
+  with total_chunks and sequence. Continue at the next sequence if a full procedure
+  crosses the returned window. Reading does not require reproducing every paragraph.
+  Accepts an exact document ID, a file: revision ID, OR a source path including its folder; a unique path prefix
+  is also accepted. Read a named form directly by its folder/path, without a prior catalog
+  lookup. Ambiguous prefixes return no rows: use catalog_documents to disambiguate.
+parameters:
+  - {name: owner_id, type: string, description: Server-bound owner}
+  - {name: publication_id, type: string, description: Server-bound immutable corpus}
+  - {name: document_id, type: string, description: "Exact document ID, file: revision ID, or source path including folder"}
+  - {name: start_sequence, type: integer, description: Zero-based first chunk, minValue: 0}
+statement: |
+  WITH candidates AS (
+    SELECT d.id,
+      CASE WHEN d.id::text=$3 OR 'file:'||r.id::text=$3 OR lower(d.source)=lower($3)
+        THEN 0 ELSE 1 END AS priority
+    FROM source_documents d JOIN source_revisions r ON r.document_id=d.id
+    JOIN corpus_members m ON m.revision_id=r.id
+    JOIN corpus_publications p ON p.id=m.publication_id
+    WHERE d.user_id=$1::uuid AND p.id=$2::uuid AND p.state='ready' AND $3<>''
+      AND (d.id::text=$3 OR 'file:'||r.id::text=$3 OR strpos(lower(d.source),lower($3))=1)
+  ), preferred AS (
+    SELECT id FROM candidates WHERE priority=(SELECT min(priority) FROM candidates)
+  )
+  SELECT c.id AS source_id,c.sequence,c.text,c.headings,c.item_refs,d.source,
+    d.id AS document_id,r.effective_status,
+    (SELECT count(*) FROM source_chunks z WHERE z.revision_id=r.id AND z.kind='text') AS total_chunks
+  FROM source_chunks c JOIN source_revisions r ON r.id=c.revision_id
+  JOIN source_documents d ON d.id=r.document_id
+  JOIN corpus_members m ON m.revision_id=r.id
+  JOIN corpus_publications p ON p.id=m.publication_id
+  WHERE d.user_id=$1::uuid AND p.id=$2::uuid AND p.state='ready'
+    AND d.id IN (SELECT id FROM preferred) AND (SELECT count(*) FROM preferred)=1
+    AND c.kind='text' AND c.sequence >= $4 ORDER BY c.sequence LIMIT 6
+---
+kind: tool
+name: read_sources
+type: postgres-sql
+source: corpus
+description: >-
+  Re-read exact excerpt or file IDs from conversation history in the current published corpus.
+  Returns only this owner's current publication. Missing or superseded IDs are omitted.
+  Do not invent IDs. Use this to reuse earlier evidence instead of treating an old answer as fact.
+parameters:
+  - {name: owner_id, type: string, description: Server-bound owner}
+  - {name: publication_id, type: string, description: Server-bound immutable corpus}
+  - name: source_ids
+    type: array
+    description: Exact excerpt or file IDs already provided
+    items: {name: source_id, type: string, description: Exact source ID}
+statement: |
+  WITH scoped AS (
+    SELECT r.id AS revision_id,d.id AS document_id,d.source,r.sha256
+    FROM source_revisions r JOIN source_documents d ON d.id=r.document_id
+    JOIN corpus_members m ON m.revision_id=r.id
+    JOIN corpus_publications p ON p.id=m.publication_id
+    WHERE d.user_id=$1::uuid AND p.id=$2::uuid AND p.state='ready'
+  )
+  SELECT c.id AS source_id,c.text,c.kind,s.source,s.document_id,s.revision_id,s.sha256
+  FROM scoped s JOIN source_chunks c ON c.revision_id=s.revision_id
+  WHERE c.id=ANY($3::text[])
+  UNION ALL
+  SELECT 'file:'||s.revision_id,s.source,'file',s.source,s.document_id,s.revision_id,s.sha256
+  FROM scoped s WHERE ('file:'||s.revision_id)=ANY($3::text[])
+---
+kind: tool
+name: read_context
+type: postgres-sql
+source: corpus
+description: >-
+  Expand a retrieved text chunk with its preceding and following chunks.
+  Use to recover conditions, actors, or a procedure split across boundaries.
+  Only cite relevant evidence; neighbors are not automatically part of the answer.
+parameters:
+  - {name: owner_id, type: string, description: Server-bound owner}
+  - {name: publication_id, type: string, description: Server-bound immutable corpus}
+  - {name: source_id, type: string, description: Exact text source ID returned by search}
+statement: |
+  SELECT c.id AS source_id,c.sequence,c.text,c.headings,c.item_refs,d.source,
+    d.id AS document_id,r.effective_status
+  FROM source_chunks anchor JOIN source_chunks c ON c.revision_id=anchor.revision_id
+    AND c.sequence BETWEEN anchor.sequence-1 AND anchor.sequence+1
+  JOIN source_revisions r ON r.id=c.revision_id JOIN source_documents d ON d.id=r.document_id
+  JOIN corpus_members m ON m.revision_id=r.id
+  JOIN corpus_publications p ON p.id=m.publication_id
+  WHERE d.user_id=$1::uuid AND p.id=$2::uuid AND p.state='ready'
+    AND anchor.id=$3 AND anchor.kind='text' AND c.kind='text' ORDER BY c.sequence
+---
+kind: tool
+name: inspect_tables
+type: postgres-sql
+source: corpus
+description: >-
+  Discover table IDs, dimensions, raw top rows and row labels in a document.
+  Coordinates are zero-based. top_rows may include data: inspect them to identify
+  the desired row/column. Merged cells are repeated by Docling. No inferred totals.
+parameters:
+  - {name: owner_id, type: string, description: Server-bound owner}
+  - {name: publication_id, type: string, description: Server-bound immutable corpus}
+  - {name: document_id, type: string, description: Exact document ID}
+statement: |
+  SELECT t.id AS table_id,t.item_ref,t.row_count,t.column_count,t.headers,
+    d.source,d.id AS document_id,
+    (SELECT jsonb_agg(jsonb_build_object('row_index',x.row_index,'label',x.label,
+      'source_id',x.source_id)
+      ORDER BY x.row_index) FROM source_table_rows x
+      WHERE x.table_id=t.id) AS rows
+  FROM source_tables t JOIN source_revisions r ON r.id=t.revision_id
+  JOIN source_documents d ON d.id=r.document_id JOIN corpus_members m ON m.revision_id=r.id
+  JOIN corpus_publications p ON p.id=m.publication_id
+  WHERE d.user_id=$1::uuid AND p.id=$2::uuid AND p.state='ready' AND d.id=$3::uuid
+  ORDER BY t.item_ref LIMIT 20
+---
+kind: tool
+name: read_table_rows
+type: postgres-sql
+source: corpus
+description: >-
+  Read exact table rows by label substring, or a window with empty label.
+  Null numeric values and blank raw cells mean not specified, never zero.
+  Arrays use zero-based column coordinates from inspect_tables.
+parameters:
+  - {name: owner_id, type: string, description: Server-bound owner}
+  - {name: publication_id, type: string, description: Server-bound immutable corpus}
+  - {name: table_id, type: string, description: Exact table ID}
+  - {name: label, type: string, description: Part of row label or empty}
+  - {name: start_row, type: integer, description: First row index, minValue: 0}
+statement: |
+  SELECT x.row_index,x.label,x.cells,x.source_id,x.is_header,t.headers,d.source
+  FROM source_table_rows x JOIN source_tables t ON t.id=x.table_id
+  JOIN source_revisions r ON r.id=t.revision_id JOIN source_documents d ON d.id=r.document_id
+  JOIN corpus_members m ON m.revision_id=r.id JOIN corpus_publications p ON p.id=m.publication_id
+  WHERE d.user_id=$1::uuid AND p.id=$2::uuid AND p.state='ready' AND t.id=$3::uuid
+    AND strpos(lower(x.label),lower($4))>0 AND x.row_index >= $5
+  ORDER BY x.row_index LIMIT 12
+---
+kind: tool
+name: read_table_cell
+type: postgres-sql
+source: corpus
+description: >-
+  Read one exact cell, its row and raw column context. Empty is not specified.
+  Does not sum children or infer a value for an empty parent.
+parameters:
+  - {name: owner_id, type: string, description: Server-bound owner}
+  - {name: publication_id, type: string, description: Server-bound immutable corpus}
+  - {name: table_id, type: string, description: Exact table ID}
+  - {name: row_index, type: integer, description: Exact zero-based row, minValue: 0}
+  - {name: column_index, type: integer, description: Exact zero-based column, minValue: 0}
+statement: |
+  SELECT n.row_index,n.column_index,n.raw_value,n.numeric_value,x.label,x.cells,
+    x.source_id,t.headers,d.source
+  FROM source_numeric_cells n JOIN source_table_rows x
+    ON x.table_id=n.table_id AND x.row_index=n.row_index
+  JOIN source_tables t ON t.id=n.table_id JOIN source_revisions r ON r.id=t.revision_id
+  JOIN source_documents d ON d.id=r.document_id JOIN corpus_members m ON m.revision_id=r.id
+  JOIN corpus_publications p ON p.id=m.publication_id
+  WHERE d.user_id=$1::uuid AND p.id=$2::uuid AND p.state='ready'
+    AND t.id=$3::uuid AND n.row_index=$4 AND n.column_index=$5
+---
+kind: tool
+name: rank_table_row
+type: postgres-sql
+source: corpus
+description: >-
+  Rank explicitly numeric cells across one row, largest first. Select the inclusive
+  data-column range using inspect_tables. excluded_columns removes explicit coordinates
+  BEFORE ranking and limiting, for example numbering or totals outside the requested scope.
+  Missing/non-numeric cells are excluded, never converted to zero. No aggregation.
+  Returns a result object with up to 12 entries, total candidate count and has_more.
+  Equal values share rank; the limit may truncate ties. Empty entries means no numeric data.
+parameters:
+  - {name: owner_id, type: string, description: Server-bound owner}
+  - {name: publication_id, type: string, description: Server-bound immutable corpus}
+  - {name: table_id, type: string, description: Exact table ID}
+  - {name: row_index, type: integer, description: Row to compare across, minValue: 0}
+  - {name: first_column, type: integer, description: First data column, minValue: 0}
+  - {name: last_column, type: integer, description: Last data column, minValue: 0}
+  - name: excluded_columns
+    type: array
+    description: Explicit column indices to omit; empty excludes none
+    default: []
+    items: {name: index, type: integer, description: Zero-based column index, minValue: 0}
+statement: |
+  WITH eligible AS (
+    SELECT n.row_index,n.column_index,n.raw_value,n.numeric_value,x.label,x.source_id,d.source,
+      dense_rank() OVER (ORDER BY n.numeric_value DESC) AS rank
+    FROM source_numeric_cells n JOIN source_table_rows x
+      ON x.table_id=n.table_id AND x.row_index=n.row_index
+    JOIN source_tables t ON t.id=n.table_id JOIN source_revisions r ON r.id=t.revision_id
+    JOIN source_documents d ON d.id=r.document_id JOIN corpus_members m ON m.revision_id=r.id
+    JOIN corpus_publications p ON p.id=m.publication_id
+    WHERE d.user_id=$1::uuid AND p.id=$2::uuid AND p.state='ready'
+      AND t.id=$3::uuid AND n.row_index=$4 AND n.column_index BETWEEN $5 AND $6
+      AND n.column_index <> ALL($7::integer[])
+      AND n.numeric_value IS NOT NULL AND NOT x.is_header
+  ), page AS (
+    SELECT * FROM eligible ORDER BY numeric_value DESC,column_index LIMIT 12
+  )
+  SELECT (SELECT count(*) FROM eligible) AS numeric_candidates,
+    (SELECT count(*)>12 FROM eligible) AS has_more,
+    COALESCE((SELECT jsonb_agg(to_jsonb(page) ORDER BY numeric_value DESC,column_index)
+      FROM page),'[]'::jsonb) AS entries
+---
+kind: tool
+name: rank_table_column
+type: postgres-sql
+source: corpus
+description: >-
+  Rank explicitly numeric cells down one column, largest first. Select the inclusive
+  data-row range using inspect_tables. excluded_rows removes explicit coordinates BEFORE
+  ranking; each exclusion must be justified by the user's comparison range. For a comparison
+  of whole departments/groups, retain their subtotal rows and exclude only the grand total.
+  Exclude all subtotals only for an explicit comparison of individual entries.
+  When totals are excluded, identify their row indices from the table;
+  a colon, numbering style or hierarchy level alone does not identify a total.
+  Missing/non-numeric cells are excluded, never zero. No sums or inferred hierarchy.
+  Returns a result object with up to 12 entries, total candidate count and has_more.
+  Use the largest eligible result; equal values share rank, but the limit may truncate ties.
+  context_rows includes the first result and up to 12 preceding row labels, with citation IDs,
+  to disambiguate repeated/unnamed subtotal labels. This is raw context, not inferred grouping.
+  If the group heading lies outside the window, read more rows. Cite both the heading and value
+  when the selected row does not itself name its group.
+  Empty entries means no numeric data, not zero.
+parameters:
+  - {name: owner_id, type: string, description: Server-bound owner}
+  - {name: publication_id, type: string, description: Server-bound immutable corpus}
+  - {name: table_id, type: string, description: Exact table ID}
+  - {name: column_index, type: integer, description: Column to compare down, minValue: 0}
+  - {name: first_row, type: integer, description: First data row, minValue: 0}
+  - {name: last_row, type: integer, description: Last data row, minValue: 0}
+  - name: excluded_rows
+    type: array
+    description: Explicit row indices to omit; empty excludes none
+    default: []
+    items: {name: index, type: integer, description: Zero-based row index, minValue: 0}
+statement: |
+  WITH eligible AS (
+    SELECT n.row_index,n.column_index,n.raw_value,n.numeric_value,x.label,x.source_id,d.source,
+      dense_rank() OVER (ORDER BY n.numeric_value DESC) AS rank
+    FROM source_numeric_cells n JOIN source_table_rows x
+      ON x.table_id=n.table_id AND x.row_index=n.row_index
+    JOIN source_tables t ON t.id=n.table_id JOIN source_revisions r ON r.id=t.revision_id
+    JOIN source_documents d ON d.id=r.document_id JOIN corpus_members m ON m.revision_id=r.id
+    JOIN corpus_publications p ON p.id=m.publication_id
+    WHERE d.user_id=$1::uuid AND p.id=$2::uuid AND p.state='ready'
+      AND t.id=$3::uuid AND n.column_index=$4 AND n.row_index BETWEEN $5 AND $6
+      AND n.row_index <> ALL($7::integer[])
+      AND n.numeric_value IS NOT NULL AND NOT x.is_header
+  ), page AS (
+    SELECT * FROM eligible ORDER BY numeric_value DESC,row_index LIMIT 12
+  ), context_rows AS (
+    SELECT x.row_index,x.label,x.source_id
+    FROM source_table_rows x WHERE x.table_id=$3::uuid
+      AND x.row_index BETWEEN
+        (SELECT row_index-12 FROM page ORDER BY numeric_value DESC,row_index LIMIT 1)
+        AND (SELECT row_index FROM page ORDER BY numeric_value DESC,row_index LIMIT 1)
+    ORDER BY x.row_index
+  )
+  SELECT (SELECT count(*) FROM eligible) AS numeric_candidates,
+    (SELECT count(*)>12 FROM eligible) AS has_more,
+    COALESCE((SELECT jsonb_agg(to_jsonb(page) ORDER BY numeric_value DESC,row_index)
+      FROM page),'[]'::jsonb) AS entries,
+    COALESCE((SELECT jsonb_agg(to_jsonb(context_rows) ORDER BY row_index)
+      FROM context_rows),'[]'::jsonb) AS context_rows
+---
+kind: tool
+name: search_chat_history
+type: postgres-sql
+source: corpus
+description: >-
+  Search this user's previous conversations when explicitly asked to recall a past
+  discussion. Messages are conversation history, not verified document evidence.
+  An empty phrase lists the latest 12 messages; use a phrase to narrow the search.
+parameters:
+  - {name: owner_id, type: string, description: Server-bound owner}
+  - {name: phrase, type: string, description: Literal substring or empty}
+statement: |
+  SELECT c.id AS conversation_id,c.title,m.role,m.content,m.created_at
+  FROM app_messages m JOIN app_conversations c ON c.id=m.conversation_id
+  WHERE c.user_id=$1::uuid AND strpos(lower(m.content),lower($2))>0
+  ORDER BY m.created_at DESC LIMIT 12

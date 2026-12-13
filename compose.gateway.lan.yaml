@@ -1,0 +1,5 @@
+# Adds a specific LAN listener while retaining the loopback listener from compose.gateway.yaml.
+services:
+  gateway:
+    ports:
+      - "${GOAVISA_GATEWAY_LAN_IP:?configure GOAVISA_GATEWAY_LAN_IP in .env}:${GOAVISA_GATEWAY_PORT:-8002}:80"

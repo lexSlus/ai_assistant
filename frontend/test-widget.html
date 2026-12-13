@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Company Website</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            background-color: #ffffff;
+            color: #1a1a1a;
+        }
+        nav {
+            background: #f8f9fa;
+            border-bottom: 1px solid #e5e7eb;
+            padding: 16px 40px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        nav .logo { font-size: 20px; font-weight: 700; color: #111; }
+        nav ul { list-style: none; display: flex; gap: 24px; }
+        nav ul li a { text-decoration: none; color: #555; font-size: 14px; }
+        nav ul li a:hover { color: #111; }
+        .hero {
+            text-align: center;
+            padding: 80px 24px 60px;
+            background: linear-gradient(135deg, #f0f4ff, #faf0ff);
+        }
+        .hero h1 { font-size: 42px; font-weight: 700; color: #111; margin-bottom: 16px; }
+        .hero p { font-size: 18px; color: #555; max-width: 600px; margin: 0 auto 32px; line-height: 1.6; }
+        .hero button {
+            background: linear-gradient(135deg, #7C3AED, #6D28D9);
+            color: white; border: none; padding: 14px 32px;
+            border-radius: 10px; font-size: 16px; font-weight: 600;
+            cursor: pointer;
+        }
+        .features {
+            display: grid; grid-template-columns: repeat(3, 1fr);
+            gap: 32px; padding: 60px 40px; max-width: 1100px; margin: 0 auto;
+        }
+        .feature-card {
+            padding: 28px; border-radius: 12px;
+            border: 1px solid #e5e7eb; text-align: center;
+        }
+        .feature-card h3 { font-size: 18px; margin-bottom: 10px; color: #111; }
+        .feature-card p { font-size: 14px; color: #666; line-height: 1.5; }
+        .feature-icon { font-size: 32px; margin-bottom: 12px; }
+        footer {
+            text-align: center; padding: 30px; color: #aaa; font-size: 13px;
+            border-top: 1px solid #f0f0f0; margin-top: 40px;
+        }
+    </style>
+</head>
+<body>
+
+    <nav>
+        <div class="logo">MyCompany</div>
+        <ul>
+            <li><a href="#">Home</a></li>
+            <li><a href="#">Products</a></li>
+            <li><a href="#">About</a></li>
+            <li><a href="#">Contact</a></li>
+        </ul>
+    </nav>
+
+    <div class="hero">
+        <h1>Welcome to MyCompany</h1>
+        <p>We build amazing products that help businesses grow. Try our AI assistant in the bottom-right corner!</p>
+        <button>Get Started</button>
+    </div>
+
+    <div class="features">
+        <div class="feature-card">
+            <div class="feature-icon">🚀</div>
+            <h3>Fast & Reliable</h3>
+            <p>Our platform is built for speed and reliability, handling millions of requests daily.</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">🔒</div>
+            <h3>Secure by Default</h3>
+            <p>Enterprise-grade security with end-to-end encryption and compliance certifications.</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">💡</div>
+            <h3>AI-Powered</h3>
+            <p>Leverage cutting-edge AI to automate workflows and gain insights from your data.</p>
+        </div>
+    </div>
+
+    <footer>&copy; 2026 MyCompany. All rights reserved.</footer>
+
+    <!-- ✅ THIS IS THE ONLY LINE YOU NEED TO ADD TO ANY WEBSITE -->
+    <script src="./dist/tawfiq-widget.iife.js"></script>
+
+</body>
+</html>

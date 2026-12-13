@@ -1,0 +1,59 @@
+.tw-evidence-button {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 100%;
+  margin: 2px 5px 2px 0;
+  padding: 3px 7px;
+  border: 1px solid #ddd6fe;
+  border-radius: 9px;
+  background: #faf8ff;
+  color: #5b21b6;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+  vertical-align: middle;
+  cursor: pointer;
+}
+.tw-evidence-button:hover { background: #f3e8ff; border-color: #a78bfa; }
+.tw-evidence-button:focus-visible, .tw-evidence-close:focus-visible,
+.tw-evidence-file:focus-visible { outline: 2px solid #7c3aed; outline-offset: 3px; }
+.tw-evidence-label { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; }
+.tw-evidence-title { font-weight: 600; overflow-wrap: anywhere; }
+.tw-evidence-action { font-size: 11px; color: #6d28d9; font-weight: 400; }
+.tw-evidence-dialog {
+  box-sizing: border-box;
+  width: min(540px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid #e4e4e7;
+  border-radius: 14px;
+  background: white;
+  color: #27272a;
+  box-shadow: 0 16px 48px #18181b33;
+  overflow: auto;
+  font: 13px/1.6 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+.tw-evidence-dialog::backdrop { background: #18181b66; }
+.tw-evidence-dialog-content { padding: 16px; overflow-wrap: anywhere; }
+.tw-evidence-header {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  position: sticky; top: 0; background: white; z-index: 1;
+}
+.tw-evidence-header h2 { font-size: 16px; line-height: 1.4; margin: 0; }
+.tw-evidence-close {
+  flex-shrink: 0; width: 30px; height: 30px; border: 0; border-radius: 6px;
+  background: #f4f4f5; color: #52525b; font-size: 16px; cursor: pointer;
+}
+.tw-evidence-source { margin: 8px 0; color: #52525b; }
+.tw-evidence-file { color: #6d28d9; text-underline-offset: 3px; }
+.tw-evidence-excerpts { display: grid; gap: 16px; margin-top: 16px; }
+.tw-evidence-excerpts h3 { margin: 0 0 6px; font-size: 12px; color: #71717a; }
+.tw-evidence-quote { padding-left: 12px; border-left: 3px solid #ddd6fe; }
+.tw-evidence-quote p { margin: 0 0 8px; }
+.tw-evidence-quote pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tw-evidence-quote table { display: block; overflow-x: auto; border-collapse: collapse; }
+.tw-evidence-quote th, .tw-evidence-quote td { border: 1px solid #e4e4e7; padding: 5px 8px; }
